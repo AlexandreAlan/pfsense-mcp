@@ -193,6 +193,19 @@ python3 -m venv .venv
 
 ---
 
+## Glama MCP Server
+
+You can view **`pfsense-ssh-mcp`** on the [Glama MCP directory](https://glama.ai/mcp/servers/AlexandreAlan/pfsense-mcp) to:
+
+- Browse all 25 read-only tools and inspect the server's quality score
+- Test the server online using the [MCP Inspector](https://glama.ai/mcp/inspector)
+
+<a href="https://glama.ai/mcp/servers/AlexandreAlan/pfsense-mcp">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/AlexandreAlan/pfsense-mcp/badge" alt="pfsense-ssh-mcp MCP server" />
+</a>
+
+---
+
 ## Documentation
 
 - Deep-dive architecture, response envelope, and troubleshooting: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
