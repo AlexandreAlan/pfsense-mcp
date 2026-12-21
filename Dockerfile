@@ -17,4 +17,4 @@ USER mcpuser
 ENV PFSENSE_MCP_READONLY=1
 ENV PFSENSE_MCP_AUDIT_LOG=/tmp/pfsense-mcp-audit.jsonl
 
-ENTRYPOINT ["pfsense-mcp"]
+ENTRYPOINT ["pfsense-ssh-mcp"]
