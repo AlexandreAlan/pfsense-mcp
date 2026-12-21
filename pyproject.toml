@@ -4,7 +4,7 @@ version = "1.0.1"
 description = "Read-only MCP (Model Context Protocol) server for pfSense diagnostics and auditing via SSH — zero extra packages required on the firewall."
 readme = "README.md"
 license = { text = "MIT" }
-authors = [{ name = "Alexandre Alan", email = "AlexandreAlan@users.noreply.github.com" }]
+authors = [{ name = "Alexandre Alan", email = "alexandre.basto444@gmail.com" }]
 requires-python = ">=3.11"
 keywords = ["pfsense", "mcp", "model-context-protocol", "firewall", "netops", "ssh", "security"]
 classifiers = [
