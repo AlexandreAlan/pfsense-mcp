@@ -1,0 +1,28 @@
+igb0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	description: WAN
+	options=4e527bb<RXCSUM,TXCSUM,VLAN_MTU,VLAN_HWTAGGING,JUMBO_MTU,VLAN_HWCSUM,TSO4,TSO6,LRO,WOL_MAGIC,VLAN_HWFILTER,VLAN_HWTSO,RXCSUM_IPV6,TXCSUM_IPV6,HWSTATS,MEXTPG>
+	ether 02:00:00:aa:bb:01
+	inet 198.51.100.10 netmask 0xffffff00 broadcast 198.51.100.255
+	inet6 fe80::200:ff:feaa:bb01%igb0 prefixlen 64 scopeid 0x1
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+igb1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	description: LAN
+	ether 02:00:00:aa:bb:02
+	inet 192.168.10.1 netmask 0xffffff00 broadcast 192.168.10.255
+	inet6 fe80::200:ff:feaa:bb02%igb1 prefixlen 64 scopeid 0x2
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+igb2: flags=8802<BROADCAST,SIMPLEX,MULTICAST> metric 0 mtu 1500
+	description: OPT1
+	ether 02:00:00:aa:bb:03
+	media: Ethernet autoselect
+	status: no carrier
+lo0: flags=1008049<UP,LOOPBACK,RUNNING,MULTICAST,LOWER_UP> metric 0 mtu 16384
+	inet 127.0.0.1 netmask 0xff000000
+	inet6 ::1 prefixlen 128
+	groups: lo
+ovpns1: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> metric 0 mtu 1500
+	description: OpenVPN_Users
+	inet 10.10.20.1 --> 10.10.20.2 netmask 0xffffff00
+	groups: tun openvpn

@@ -1,0 +1,20 @@
+# Exemplo de configuração de firewall (um arquivo por pfSense).
+# Copie para clients/<slug>.yaml (ignorado pelo .gitignore) e ajuste os valores.
+
+client:
+  name: "Acme Corp — Edge Firewall"
+  slug: "acme"
+  ssh_alias: "pfsense-acme"          # bloco Host definido em ~/.ssh/config
+  pfsense_version: "CE 2.7.2"        # fallback caso /etc/version não responda
+  description: "Firewall principal (WAN + LAN + OpenVPN)"
+
+services:
+  firewall:
+    enabled: true
+    type: pfsense
+  openvpn:
+    enabled: true
+    type: openvpn
+  squid:
+    enabled: false
+    type: proxy

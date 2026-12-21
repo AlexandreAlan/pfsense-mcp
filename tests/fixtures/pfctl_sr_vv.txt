@@ -1,0 +1,18 @@
+@0 scrub on igb0 all fragment reassemble
+  [ Evaluations: 152400    Packets: 94120    Bytes: 84210000   States: 0     ]
+  [ Inserted: uid 0 pid 1 State Creations: 0     ]
+@1 block drop in log all label "Default deny rule IPv4"
+  [ Evaluations: 88210     Packets: 1245     Bytes: 74700      States: 0     ]
+  [ Inserted: uid 0 pid 1 State Creations: 0     ]
+@2 pass in quick on igb0 inet proto udp from any to 198.51.100.10 port = 1194 keep state label "USER_RULE: OpenVPN"
+  [ Evaluations: 41020     Packets: 15420    Bytes: 9841200    States: 4     ]
+  [ Inserted: uid 0 pid 1 State Creations: 128   ]
+@3 pass in quick on igb0 inet proto tcp from any to 192.168.10.50 port = 443 flags S/SA keep state label "USER_RULE: HTTPS Portal"
+  [ Evaluations: 19300     Packets: 0        Bytes: 0          States: 0     ]
+  [ Inserted: uid 0 pid 1 State Creations: 0     ]
+@4 pass in quick on igb1 inet from 192.168.10.0/24 to any flags S/SA keep state label "USER_RULE: Default allow LAN to any"
+  [ Evaluations: 210440    Packets: 184210   Bytes: 194210400  States: 142   ]
+  [ Inserted: uid 0 pid 1 State Creations: 8912  ]
+@5 block drop in quick on igb0 from <bogons> to any label "block bogon IPv4 networks from WAN"
+  [ Evaluations: 94120     Packets: 14       Bytes: 840        States: 0     ]
+  [ Inserted: uid 0 pid 1 State Creations: 0     ]

@@ -1,0 +1,14 @@
+Status: Enabled for 14 days 06:12:44          Debug: Urgent
+
+State Table                          Total             Rate
+  current entries                      412
+  searches                       184291042          150.2/s
+  inserts                          1920411            1.6/s
+  removals                         1919999            1.6/s
+Counters
+  match                            2410982            2.0/s
+  bad-offset                             0            0.0/s
+  fragment                               4            0.0/s
+  short                                  0            0.0/s
+  normalize                              0            0.0/s
+  memory                                 0            0.0/s

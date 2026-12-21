@@ -1,0 +1,59 @@
+[project]
+name = "pfsense-mcp"
+version = "1.0.0"
+description = "Read-only MCP (Model Context Protocol) server for pfSense diagnostics and auditing via SSH."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Alexandre Alan", email = "alexandre@users.noreply.github.com" }]
+requires-python = ">=3.11"
+keywords = ["pfsense", "mcp", "model-context-protocol", "firewall", "netops", "ssh", "security"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Networking :: Firewalls",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = [
+    "mcp>=2.0.0",
+    "pydantic>=2.6",
+    "pyyaml>=6.0",
+    "lxml>=5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+pfsense-mcp = "pfsense_mcp.server:run_server"
+
+[project.urls]
+Homepage = "https://github.com/AlexandreAlan/pfsense-mcp"
+Repository = "https://github.com/AlexandreAlan/pfsense-mcp"
+Issues = "https://github.com/AlexandreAlan/pfsense-mcp/issues"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pfsense_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP"]

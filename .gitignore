@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Client & firewall configs (NEVER commit real targets or hosts)
+clients/*.yaml
+!clients/example.yaml
+hosts.yaml
+.env
+.env.*
+
+# Logs & audit trails
+*.jsonl
+*.log
+logs/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

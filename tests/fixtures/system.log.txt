@@ -1,0 +1,5 @@
+Dec 21 08:00:01 fw-acme.example.local syslogd: kernel boot file is /boot/kernel/kernel
+Dec 21 08:01:12 fw-acme.example.local sshd[4120]: Accepted publickey for mcp-ro from 203.0.113.25 port 54120 ssh2: ED25519 SHA256:examplekeyfingerprint
+Dec 21 08:05:33 fw-acme.example.local dpinger[1821]: WAN_DHCP 198.51.100.1: Clear latency 4200us stddev 310us loss 0%
+Dec 21 08:10:04 fw-acme.example.local php-fpm[921]: /index.php: Successful login for user 'admin' from: 192.168.10.25 (Local Database)
+Dec 21 08:15:19 fw-acme.example.local openvpn[2210]: client01/203.0.113.88:51820 Peer Connection Initiated with [AF_INET]203.0.113.88:51820
