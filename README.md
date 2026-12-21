@@ -73,7 +73,7 @@ Copy [`clients/example.yaml`](clients/example.yaml) to `clients/acme.yaml` (giti
 }
 ```
 
-> **Note:** Until `pfsense-ssh-mcp` is published on PyPI, you can also run directly from GitHub with `uvx --from git+https://github.com/AlexandreAlan/pfsense-mcp.git pfsense-ssh-mcp`.
+> **Tip:** You can also run straight from GitHub without PyPI using `uvx --from git+https://github.com/AlexandreAlan/pfsense-mcp.git pfsense-ssh-mcp`.
 
 ---
 
