@@ -68,3 +68,61 @@ def test_redact_xml_element_in_place():
     assert count == 1
     assert root.findtext(".//radius_secret") == redactor.REDACTED_PLACEHOLDER
     assert root.findtext(".//host") == "192.168.10.10"
+
+
+def test_redact_config_xml_scrubs_freeform_secrets_in_descriptions_and_packages():
+    xml = """<?xml version="1.0"?>
+<pfsense>
+  <hasync>
+    <syncpassword>ha-sync-secret-99</syncpassword>
+  </hasync>
+  <filter>
+    <rule>
+      <descr>Partner VPN tunnel - psk=MyTunnelPSK9912 token=ghp_1234567890abcdefghij123456</descr>
+    </rule>
+  </filter>
+  <installedpackages>
+    <haproxy>
+      <advanced>
+      http-request set-header Authorization: Bearer eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.sig1234567
+      # backend url https://svcuser:TopSecretPass@192.168.10.50:8443/api
+      </advanced>
+    </haproxy>
+    <freeradius>
+      <custom_options>
+        shared_secret = RadiusShared99
+        -----BEGIN RSA PRIVATE KEY-----
+        MIIEpAIBAAKCAQEAtestkeydata
+        -----END RSA PRIVATE KEY-----
+      </custom_options>
+    </freeradius>
+  </installedpackages>
+</pfsense>
+"""
+    scrubbed, count = redactor.redact_config_xml(xml)
+    assert count >= 6
+    for leaked in (
+        "ha-sync-secret-99",
+        "MyTunnelPSK9912",
+        "ghp_1234567890abcdefghij123456",
+        "eyJhbGciOiJIUzI1",
+        "TopSecretPass",
+        "RadiusShared99",
+        "MIIEpAIBAAKCAQEAtestkeydata",
+    ):
+        assert leaked not in scrubbed
+    # XML structure remains valid and parseable
+    root = parsers.parse_xml_recover(scrubbed)
+    assert root is not None
+    assert "Partner VPN tunnel" in (root.findtext(".//filter/rule/descr") or "")
+    assert "svcuser:[REDACTED]@192.168.10.50:8443/api" in scrubbed
+
+
+def test_redact_text_secrets_is_idempotent():
+    sample = "auth_param basic program /usr/local/libexec/squid/basic_ldap_auth bindpw=SuperPass1"
+    once, count1 = redactor.redact_text_secrets(sample)
+    twice, count2 = redactor.redact_text_secrets(once)
+    assert count1 == 1
+    assert count2 == 0
+    assert once == twice
+    assert "SuperPass1" not in once

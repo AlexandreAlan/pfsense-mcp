@@ -180,3 +180,75 @@ def test_parse_vpn_status():
     assert clients[0].common_name == "alice"
     assert clients[0].virtual_address == "10.10.20.6"
     assert clients[0].username == "alice"
+
+
+def test_parse_ipsec_sas():
+    raw = """con1000: #4, ESTABLISHED, IKEv2, a1b2c3d4_i e5f60718_r*
+  local  '198.51.100.10' @ 198.51.100.10[4500]
+  remote '203.0.113.20' @ 203.0.113.20[4500]
+  AES_GCM_16-256/PRF_HMAC_SHA2_256/MODP_2048
+  established 3612s ago, rekeying in 24100s
+  con1000: #12, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256
+    installed 1200s ago, rekeying in 1800s
+    in  c0ffee01,  482100 bytes,   1024 packets,     2s ago
+    out c0ffee02,  912400 bytes,   2048 packets,     1s ago
+    local  192.168.10.0/24
+    remote 10.20.0.0/24
+"""
+    sas = parsers.parse_ipsec_sas(raw)
+    assert len(sas) == 1
+    assert sas[0].name == "con1000"
+    assert sas[0].state == "ESTABLISHED"
+    assert sas[0].ike_version == "IKEv2"
+    assert len(sas[0].children) == 1
+    child = sas[0].children[0]
+    assert child.state == "INSTALLED"
+    assert child.bytes_in == 482100
+    assert child.packets_out == 2048
+    assert child.local_ts == ["192.168.10.0/24"]
+    assert child.remote_ts == ["10.20.0.0/24"]
+
+
+def test_parse_wireguard_status():
+    raw = """interface: tun_wg0
+  public key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  listening port: 51820
+
+peer: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+  endpoint: 203.0.113.77:51820
+  allowed ips: 10.50.0.2/32, 192.168.99.0/24
+  latest handshake: 42 seconds ago
+  transfer: 14.20 MiB received, 8.15 MiB sent
+  persistent keepalive: every 25 seconds
+"""
+    ifaces = parsers.parse_wireguard_status(raw)
+    assert len(ifaces) == 1
+    assert ifaces[0].name == "tun_wg0"
+    assert ifaces[0].listening_port == 51820
+    assert len(ifaces[0].peers) == 1
+    peer = ifaces[0].peers[0]
+    assert peer.endpoint == "203.0.113.77:51820"
+    assert peer.allowed_ips == ["10.50.0.2/32", "192.168.99.0/24"]
+    assert peer.transfer_rx == "14.20 MiB"
+    assert peer.transfer_tx == "8.15 MiB"
+
+
+def test_parse_carp_vips():
+    raw = """igb0: flags=1008843<UP,BROADCAST,RUNNING> metric 0 mtu 1500
+	inet 198.51.100.10 netmask 0xffffff00 broadcast 198.51.100.255
+	inet 198.51.100.12 netmask 0xffffff00 broadcast 198.51.100.255 vhid 1
+	carp: MASTER vhid 1 advbase 1 advskew 0
+igb1: flags=1008843<UP,BROADCAST,RUNNING> metric 0 mtu 1500
+	inet 192.168.10.2 netmask 0xffffff00 broadcast 192.168.10.255
+	inet 192.168.10.1 netmask 0xffffff00 broadcast 192.168.10.255 vhid 2
+	carp: BACKUP vhid 2 advbase 1 advskew 100
+"""
+    vips = parsers.parse_carp_vips(raw)
+    assert len(vips) == 2
+    assert vips[0].interface == "igb0"
+    assert vips[0].state == "MASTER"
+    assert vips[0].vhid == 1
+    assert vips[0].vip == "198.51.100.12"
+    assert vips[1].state == "BACKUP"
+    assert vips[1].advskew == 100
+    assert vips[1].vip == "192.168.10.1"

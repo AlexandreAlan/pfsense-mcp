@@ -98,7 +98,7 @@ flowchart LR
 
 ### Design Principles
 - **One process = one firewall:** tools intentionally have no `host` parameter. The target is bound at startup (`CLIENT_CONFIG` or `PFSENSE_SSH_HOST`), preventing an LLM session from pivoting across firewalls.
-- **Read-only by construction:** no write, reload, or reboot commands exist anywhere in the codebase. All 25 tools expose MCP annotations `read_only_hint=True` and `destructive_hint=False`.
+- **Read-only by construction:** no write, reload, or reboot commands exist anywhere in the codebase. All 28 tools expose MCP annotations `read_only_hint=True` and `destructive_hint=False`.
 - **Structured output over raw dumps:** forgiving parsers return typed Pydantic JSON (e.g., per-rule `evaluations/packets/bytes/states` counters) to reduce LLM hallucination.
 - **Automatic multi-version handling:** detects `/etc/version` on the live firewall to switch between plain-text logs (`grep`, pfSense ≥ 2.7) and circular binary logs (`/usr/local/sbin/clog`, pfSense ≤ 2.6).
 
@@ -108,13 +108,13 @@ flowchart LR
 
 1. **Mandatory read-only boot flag:** `PFSENSE_MCP_READONLY=1` is required at startup (`assert_readonly_env()`). Misconfigured deployments fail loudly.
 2. **Explicit deny-list:** rejects `pfctl -F/-d/-e`, `/etc/rc.*`, `pfSsh.php`, `reboot`, `shutdown`, file redirects (`>`, `>>`), shell pipes (`| sh`, `| bash`), `;`, `&&`, `` ` ``, `$(`, and newlines before allowlist evaluation.
-3. **Hard-coded regex allowlist (`fullmatch`):** every SSH command must match an audited regex in [`guardrails.py`](pfsense_mcp/guardrails.py), locked by security-contract tests in [`tests/test_guardrails.py`](tests/test_guardrails.py).
+3. **Hard-coded regex allowlist (`fullmatch`):** every SSH command must match an audited regex in [`guardrails.py`](pfsense_mcp/guardrails.py), locked by security-contract tests in [`tests/test_guardrails.py`](tests/test_guardrails.py). Even WireGuard strictly uses `wg show` (never `wg show all dump` or `wg showconf`) so private keys never leave the firewall.
 4. **No shell & no credentials in code:** `subprocess.run(argv)` without `shell=True`, OpenSSH `BatchMode=yes`, `--` option terminator before SSH aliases, and credential management kept entirely inside `~/.ssh/config`.
-5. **Automatic `config.xml` secret redaction:** [`redactor.py`](pfsense_mcp/redactor.py) replaces sensitive XML tags (`<prv>`, `<tls>`, `<pre-shared-key>`, `<privatekey>`, `<bcrypt-hash>`, `<password>`, `<radius_secret>`, `<apikey>`, `<rocommunity>`, etc.) with `[REDACTED]` before returning XML to the LLM — including truncated buffers.
+5. **Two-layer automatic secret redaction:** [`redactor.py`](pfsense_mcp/redactor.py) scrubs both known XML secret tags (`<prv>`, `<tls>`, `<pre-shared-key>`, `<syncpassword>`, `<privatekey>`, `<bcrypt-hash>`, `<password>`, `<radius_secret>`, `<apikey>`, `<rocommunity>`, etc.) **and** freeform secret patterns (PEM private keys, JWTs, `Bearer` headers, `user:pass@host` URLs, `password=`/`psk=`/`token=`/`bindpw=` in rule `<descr>`, tunnel notes, HAProxy/FreeRADIUS custom blocks, and `firewall_read_file` outputs).
 
 ---
 
-## Available Tools (25)
+## Available Tools (28)
 
 | Category | Tool | What it inspects | Underlying command(s) |
 |---|---|---|---|
@@ -128,21 +128,24 @@ flowchart LR
 | | `firewall_get_alias` | Members of a specific pf table | `pfctl -t <name> -T show` |
 | | `firewall_list_config_aliases` | All aliases in `config.xml` (including **port aliases** invisible to `pfctl -sT`) | `cat /cf/conf/config.xml` |
 | | `firewall_anchors` | Active pf anchors/sub-rulesets (pfBlockerNG, squid, OpenVPN...) | `pfctl -sA` |
-| | `firewall_get_config_xml` | XPath slice or full `config.xml` (with automatic secret redaction) | `cat /cf/conf/config.xml` |
-| **Traffic & Net** | `firewall_list_states` | Active pf state table with server-side filtering | `pfctl -ss [\| grep -E]` |
+| | `firewall_get_config_xml` | XPath slice or full `config.xml` (tag + freeform secret redaction) | `cat /cf/conf/config.xml` |
+| **Traffic, VPN & HA** | `firewall_list_states` | Active pf state table with server-side filtering | `pfctl -ss [\| grep -E]` |
 | | `firewall_routes` | IPv4 routing table (default gateway, static routes, failover) | `netstat -rn -f inet` |
 | | `firewall_arp` | ARP table (`IP → MAC` per interface) | `arp -an` |
 | | `firewall_listening_ports` | Listening TCP/UDP sockets and owning processes | `sockstat -4 -l` |
 | | `firewall_dhcp_leases` | Active DHCP leases (filterable by IP/MAC/hostname) | `cat /var/dhcpd/var/db/dhcpd.leases` |
 | | `firewall_queues` | Traffic Shaper queues, packets, bytes, and drops | `pfctl -sq` |
 | | `firewall_vpn_status` | Connected OpenVPN clients (CN, real/virtual IP, rx/tx, uptime) | `cat /var/etc/openvpn/serverN.status` |
+| | `firewall_ipsec_status` | Active IPsec IKE SAs, Child SAs, traffic selectors & byte/packet counters | `/usr/local/sbin/swanctl --list-sas` |
+| | `firewall_wireguard_status` | Active WireGuard interfaces, peers, handshakes & transfer (no private keys) | `/usr/local/bin/wg show` |
+| | `firewall_gateways_carp` | CARP VIP states (`MASTER`/`BACKUP`/VHID), `net.inet.carp`, routes & `dpinger` events | `ifconfig`, `sysctl net.inet.carp`, `netstat`, `gateways.log` |
 | **Resources** | `firewall_top` | Real CPU usage (threads `-H` + kernel `-S`), CPU model/cores, and IRQs | `top -bSHd 2 -s 1 N`, `sysctl`, `vmstat -i` |
 | | `firewall_disk` | Disk partitions and RAM usage | `df -h`, `vmstat`, `sysctl -n hw.physmem` |
 | | `firewall_services` | Running/stopped status & PIDs for core pfSense services | `ps -axo pid,stat,time,command` |
 | **Logs** | `firewall_tail_log` | Last N lines (`filter`, `system`, `dhcpd`, `resolver`, `gateways`, `openvpn`) | `tail -n N /var/log/<log>.log` |
 | | `firewall_search_log` | Multi-version regex log search (`grep` on 2.7+, `clog \| grep` on ≤ 2.6) | `grep -E` / `clog \| grep -E` |
 | | `firewall_squidguard_log` | squidGuard ACL decision log (filterable by user/IP) | `tail`/`grep` `/var/squidGuard/log/block.log` |
-| **Configs** | `firewall_read_file` | Read allowlisted package configs (`squid.conf`, `squidGuard.conf`, `snort.conf`, `crontab`, `clamd.conf`, `c-icap.conf`) | `cat <SAFE_FILE_PATH>` |
+| **Configs** | `firewall_read_file` | Read allowlisted package configs (`squid.conf`, `squidGuard.conf`, `snort.conf`, `crontab`, `clamd.conf`, `c-icap.conf`) with inline secret scrubbing | `cat <SAFE_FILE_PATH>` |
 
 ---
 
@@ -197,7 +200,7 @@ python3 -m venv .venv
 
 You can view **`pfsense-ssh-mcp`** on the [Glama MCP directory](https://glama.ai/mcp/servers/AlexandreAlan/pfsense-mcp) to:
 
-- Browse all 25 read-only tools and inspect the server's quality score
+- Browse all 28 read-only tools and inspect the server's quality score
 - Test the server online using the [MCP Inspector](https://glama.ai/mcp/inspector)
 
 <a href="https://glama.ai/mcp/servers/AlexandreAlan/pfsense-mcp">

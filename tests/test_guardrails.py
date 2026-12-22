@@ -75,6 +75,10 @@ ALLOWED_COMMANDS = [
     "cat /var/etc/openvpn/server1.status",
     "cat /var/etc/openvpn/server12.status",
     "ls -1 /var/etc/openvpn/",
+    # ipsec / wireguard / carp (strictly read-only)
+    "/usr/local/sbin/swanctl --list-sas",
+    "/usr/local/bin/wg show",
+    "sysctl net.inet.carp",
     # openvpn log
     "tail -n 100 /var/log/openvpn.log",
     "grep -E -- 'openvpn' /var/log/openvpn.log",
@@ -122,6 +126,12 @@ FORBIDDEN_COMMANDS = [
     "top -bSHd 2 -s 1 20; rm -rf /",
     "sysctl -n kern.securelevel",
     "sysctl -a",
+    "sysctl net.inet.carp.demotion=10",
+    "/usr/local/bin/wg show all dump",
+    "/usr/local/bin/wg showconf tun_wg0",
+    "/usr/local/bin/wg show tun_wg0 private-key",
+    "/usr/local/sbin/swanctl --load-all",
+    "/usr/local/sbin/swanctl --terminate --ike con1000",
     "vmstat -i | sh",
     "cat /var/dhcpd/var/db/dhcpd.leases /etc/passwd",
     "cat /var/etc/openvpn/server1.status /etc/passwd",

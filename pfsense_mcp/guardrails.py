@@ -82,6 +82,13 @@ ALLOWED: list[re.Pattern[str]] = [
     # OpenVPN server status files (server1..server99)
     re.compile(r"^cat /var/etc/openvpn/server[0-9]{1,2}\.status$"),
     re.compile(r"^ls -1 /var/etc/openvpn/$"),
+    # IPsec (strongSwan VICI) read-only SA listing
+    re.compile(r"^/usr/local/sbin/swanctl --list-sas$"),
+    # WireGuard read-only status (`wg show` NEVER prints private keys;
+    # `wg show all dump` and `wg showconf` are intentionally excluded)
+    re.compile(r"^/usr/local/bin/wg show$"),
+    # CARP / High Availability kernel state (read-only)
+    re.compile(r"^sysctl net\.inet\.carp$"),
     # Logs (read-only)
     # pfSense >= 2.7 stores logs as plain text -> tail/grep directly.
     # pfSense <= 2.6 uses clog (circular binary log) -> clog reader.

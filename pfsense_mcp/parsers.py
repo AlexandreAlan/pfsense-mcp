@@ -11,9 +11,12 @@ import re
 from .models import (
     Alias,
     ARPEntry,
+    CARPVirtualIP,
     ConfigAlias,
     DHCPLease,
     Interface,
+    IPsecChildSA,
+    IPsecSA,
     ListeningPort,
     LogLine,
     NATEntry,
@@ -22,6 +25,8 @@ from .models import (
     ServiceStatus,
     State,
     VPNClient,
+    WireGuardInterface,
+    WireGuardPeer,
 )
 
 _RULE_ACTIONS = {"pass", "block", "match", "rdr", "scrub"}
@@ -428,3 +433,188 @@ def parse_vpn_status(text: str) -> list[VPNClient]:
                     )
                 )
     return clients
+
+
+_IPSEC_IKE_RE = re.compile(
+    r"^(?P<name>\S+):\s+#(?P<id>\d+),\s+(?P<state>[A-Z_]+),\s+(?P<ver>IKEv\d)"
+)
+_IPSEC_CHILD_RE = re.compile(
+    r"^\s{2}(?P<name>\S+):\s+#\d+,\s+(?:reqid\s+\d+,\s+)?(?P<state>[A-Z_]+),\s+(?P<mode>[A-Z]+)"
+)
+_IPSEC_BYTES_IN_RE = re.compile(r"^\s+in\s+\S+,\s+(\d+)\s+bytes,\s+(\d+)\s+packets")
+_IPSEC_BYTES_OUT_RE = re.compile(r"^\s+out\s+\S+,\s+(\d+)\s+bytes,\s+(\d+)\s+packets")
+_CARP_RE = re.compile(
+    r"carp:\s+(?P<state>[A-Z]+)\s+vhid\s+(?P<vhid>\d+)"
+    r"(?:\s+advbase\s+(?P<advbase>\d+)\s+advskew\s+(?P<advskew>\d+))?"
+)
+
+
+def parse_ipsec_sas(text: str) -> list[IPsecSA]:
+    """Parse ``swanctl --list-sas`` output into structured IKE + Child SA records."""
+    sas: list[IPsecSA] = []
+    cur_sa: IPsecSA | None = None
+    cur_child: IPsecChildSA | None = None
+
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+
+        ike_match = _IPSEC_IKE_RE.match(raw)
+        if ike_match:
+            cur_sa = IPsecSA(
+                name=ike_match.group("name"),
+                ike_id=ike_match.group("id"),
+                state=ike_match.group("state"),
+                ike_version=ike_match.group("ver"),
+            )
+            sas.append(cur_sa)
+            cur_child = None
+            continue
+
+        if cur_sa is None:
+            continue
+
+        stripped = raw.strip()
+        if raw.startswith("  local ") and not raw.startswith("    "):
+            cur_sa.local_host = stripped.split(None, 1)[1] if " " in stripped else None
+            continue
+        if raw.startswith("  remote ") and not raw.startswith("    "):
+            cur_sa.remote_host = stripped.split(None, 1)[1] if " " in stripped else None
+            continue
+
+        child_match = _IPSEC_CHILD_RE.match(raw)
+        if child_match:
+            cur_child = IPsecChildSA(
+                name=child_match.group("name"),
+                state=child_match.group("state"),
+                mode=child_match.group("mode"),
+            )
+            cur_sa.children.append(cur_child)
+            continue
+
+        if cur_child is not None:
+            m_in = _IPSEC_BYTES_IN_RE.match(raw)
+            if m_in:
+                cur_child.bytes_in = int(m_in.group(1))
+                cur_child.packets_in = int(m_in.group(2))
+                continue
+            m_out = _IPSEC_BYTES_OUT_RE.match(raw)
+            if m_out:
+                cur_child.bytes_out = int(m_out.group(1))
+                cur_child.packets_out = int(m_out.group(2))
+                continue
+            if stripped.startswith("local ") and not stripped.startswith("local '"):
+                cur_child.local_ts.append(stripped.split(None, 1)[1])
+            elif stripped.startswith("remote ") and not stripped.startswith("remote '"):
+                cur_child.remote_ts.append(stripped.split(None, 1)[1])
+
+    return sas
+
+
+def parse_wireguard_status(text: str) -> list[WireGuardInterface]:
+    """Parse ``wg show`` output into structured interfaces and peers.
+
+    ``wg show`` never outputs private keys; only public keys and peer telemetry
+    are present.
+    """
+    interfaces: list[WireGuardInterface] = []
+    cur_iface: WireGuardInterface | None = None
+    cur_peer: WireGuardPeer | None = None
+
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+
+        if raw.startswith("interface:"):
+            name = raw.split(":", 1)[1].strip()
+            cur_iface = WireGuardInterface(name=name)
+            interfaces.append(cur_iface)
+            cur_peer = None
+            continue
+
+        if cur_iface is None:
+            continue
+
+        if stripped.startswith("peer:"):
+            cur_peer = WireGuardPeer(public_key=stripped.split(":", 1)[1].strip())
+            cur_iface.peers.append(cur_peer)
+            continue
+
+        if ":" not in stripped:
+            continue
+
+        key, value = (part.strip() for part in stripped.split(":", 1))
+        if cur_peer is None:
+            if key == "public key":
+                cur_iface.public_key = value
+            elif key == "listening port" and value.isdigit():
+                cur_iface.listening_port = int(value)
+        else:
+            if key == "endpoint":
+                cur_peer.endpoint = value
+            elif key == "allowed ips":
+                cur_peer.allowed_ips = [ip.strip() for ip in value.split(",") if ip.strip()]
+            elif key == "latest handshake":
+                cur_peer.latest_handshake = value
+            elif key == "transfer":
+                parts = [p.strip() for p in value.split(",")]
+                if parts:
+                    cur_peer.transfer_rx = parts[0].removesuffix(" received").strip()
+                if len(parts) > 1:
+                    cur_peer.transfer_tx = parts[1].removesuffix(" sent").strip()
+            elif key == "persistent keepalive":
+                cur_peer.persistent_keepalive = value
+
+    return interfaces
+
+
+def parse_carp_vips(ifconfig_text: str) -> list[CARPVirtualIP]:
+    """Extract CARP Virtual IP states (MASTER/BACKUP/INIT) from ``ifconfig`` output."""
+    vips: list[CARPVirtualIP] = []
+    cur_iface: str | None = None
+    vhid_to_ip: dict[tuple[str, int], str] = {}
+
+    # First pass: collect inet lines carrying `vhid N`
+    for raw in ifconfig_text.splitlines():
+        if not raw:
+            continue
+        if not raw.startswith(("\t", " ")):
+            cur_iface = raw.split(":", 1)[0].strip()
+            continue
+        if cur_iface is None:
+            continue
+        stripped = raw.strip()
+        if stripped.startswith("inet ") and "vhid " in stripped:
+            parts = stripped.split()
+            try:
+                vhid_idx = parts.index("vhid")
+                vhid_to_ip[(cur_iface, int(parts[vhid_idx + 1]))] = parts[1]
+            except (ValueError, IndexError):
+                pass
+
+    # Second pass: collect `carp:` status blocks
+    cur_iface = None
+    for raw in ifconfig_text.splitlines():
+        if not raw:
+            continue
+        if not raw.startswith(("\t", " ")):
+            cur_iface = raw.split(":", 1)[0].strip()
+            continue
+        if cur_iface is None:
+            continue
+        m = _CARP_RE.search(raw)
+        if m:
+            vhid = int(m.group("vhid"))
+            vips.append(
+                CARPVirtualIP(
+                    interface=cur_iface,
+                    state=m.group("state"),
+                    vhid=vhid,
+                    advbase=int(m.group("advbase")) if m.group("advbase") else None,
+                    advskew=int(m.group("advskew")) if m.group("advskew") else None,
+                    vip=vhid_to_ip.get((cur_iface, vhid)),
+                )
+            )
+
+    return vips

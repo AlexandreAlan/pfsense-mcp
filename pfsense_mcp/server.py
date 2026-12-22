@@ -116,7 +116,7 @@ def _envelope(run_result: ssh.SSHResult, result: object) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Tools (25 strictly read-only tools)
+# Tools (28 strictly read-only tools)
 # ---------------------------------------------------------------------------
 
 
@@ -555,15 +555,99 @@ def firewall_read_file(
         ),
     ),
 ) -> dict:
-    """Lê um arquivo de configuração de pacote permitido no pfSense.
+    """Lê um arquivo de configuração de pacote permitido no pfSense (com redação de segredos).
 
     Caminhos aceitos estão em uma lista fixa de segurança — path traversal
     e caminhos arbitrários são rejeitados antes de qualquer comando SSH.
+    Credenciais inline (chaves PEM, senhas, tokens, URLs com senha) são
+    automaticamente mascaradas antes do retorno ao LLM.
     """
     alias = _alias()
     safe_path = guardrails.validate_file_path(path)
     run_result = ssh.run(alias, f"cat {safe_path}", tool_name="firewall_read_file")
-    return _envelope(run_result, {"path": safe_path, "content": run_result.stdout})
+    scrubbed, redacted_count = redactor.redact_text_secrets(run_result.stdout)
+    return _envelope(
+        run_result,
+        {"path": safe_path, "secrets_redacted": redacted_count, "content": scrubbed},
+    )
+
+
+@mcp.tool(annotations=READONLY_ANNOTATIONS)
+def firewall_ipsec_status() -> dict:
+    """Túneis IPsec ativos (strongSwan ``swanctl --list-sas``): IKE SAs, Child SAs e tráfego.
+
+    Retorna o estado estruturado de cada fase 1 (IKE) e fase 2 (Child SA),
+    incluindo sub-redes locais/remotas e contadores de bytes/pacotes.
+    """
+    alias = _alias()
+    run_result = ssh.run(
+        alias,
+        "/usr/local/sbin/swanctl --list-sas",
+        tool_name="firewall_ipsec_status",
+    )
+    sas = parsers.parse_ipsec_sas(run_result.stdout)
+    return _envelope(
+        run_result,
+        {"sas": [sa.model_dump() for sa in sas], "raw": run_result.stdout},
+    )
+
+
+@mcp.tool(annotations=READONLY_ANNOTATIONS)
+def firewall_wireguard_status() -> dict:
+    """Interfaces e peers WireGuard ativos (``wg show`` — nunca expõe chaves privadas).
+
+    Retorna interfaces, portas de escuta, chaves públicas, endpoints, allowed IPs,
+    último handshake e contadores de transferência (rx/tx) por peer.
+    """
+    alias = _alias()
+    run_result = ssh.run(
+        alias,
+        "/usr/local/bin/wg show",
+        tool_name="firewall_wireguard_status",
+    )
+    interfaces = parsers.parse_wireguard_status(run_result.stdout)
+    return _envelope(
+        run_result,
+        {"interfaces": [iface.model_dump() for iface in interfaces]},
+    )
+
+
+@mcp.tool(annotations=READONLY_ANNOTATIONS)
+def firewall_gateways_carp(
+    log_lines: int = Field(
+        50,
+        ge=1,
+        le=500,
+        description="Quantas linhas recentes de /var/log/gateways.log incluir.",
+    ),
+) -> dict:
+    """Status de High Availability (CARP VIPs + sysctl) e saúde de gateways (dpinger).
+
+    Combina VIPs CARP (MASTER/BACKUP/vhid) extraídos do ``ifconfig``, estado do
+    kernel ``net.inet.carp``, rotas IPv4 ativas (default gateway) e eventos
+    recentes do ``dpinger`` em ``/var/log/gateways.log``.
+    """
+    alias = _alias()
+    if_res = ssh.run(alias, "ifconfig", tool_name="firewall_gateways_carp")
+    carp_sysctl = ssh.run(alias, "sysctl net.inet.carp", tool_name="firewall_gateways_carp")
+    routes_res = ssh.run(alias, "netstat -rn -f inet", tool_name="firewall_gateways_carp")
+    gw_log = ssh.run(
+        alias,
+        f"tail -n {log_lines} /var/log/gateways.log",
+        tool_name="firewall_gateways_carp",
+    )
+
+    vips = parsers.parse_carp_vips(if_res.stdout)
+    events = parsers.parse_log_lines(gw_log.stdout)
+    return _envelope(
+        if_res,
+        {
+            "carp_vips": [vip.model_dump() for vip in vips],
+            "carp_sysctl": carp_sysctl.stdout.strip(),
+            "routes": routes_res.stdout,
+            "gateway_events": [ev.model_dump() for ev in events],
+        },
+    )
 
 
 def run_server() -> None:

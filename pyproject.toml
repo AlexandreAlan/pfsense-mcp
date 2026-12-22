@@ -1,6 +1,6 @@
 [project]
 name = "pfsense-ssh-mcp"
-version = "1.0.1"
+version = "1.1.0"
 description = "Read-only MCP (Model Context Protocol) server for pfSense diagnostics and auditing via SSH — zero extra packages required on the firewall."
 readme = "README.md"
 license = { text = "MIT" }

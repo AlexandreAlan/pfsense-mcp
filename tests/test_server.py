@@ -19,9 +19,9 @@ def acme_env(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_all_25_tools_registered_as_readonly():
+async def test_all_28_tools_registered_as_readonly():
     tools = await server.mcp.list_tools()
-    assert len(tools) == 25
+    assert len(tools) == 28
     for tool in tools:
         assert tool.annotations is not None
         assert tool.annotations.read_only_hint is True
@@ -54,6 +54,20 @@ def test_firewall_get_config_xml_redacts_secrets(acme_env, monkeypatch):
     assert "fw-acme" in payload["matches"][0]
 
 
+def test_firewall_read_file_redacts_inline_secrets(acme_env, monkeypatch):
+    fake_squid = "http_port 3128\nauth_param basic program /bin/ldap bindpw=LdapSecret123\n"
+    monkeypatch.setattr(
+        ssh,
+        "run",
+        lambda alias, cmd, **kw: ssh.SSHResult(cmd, fake_squid, 0, False, 6),
+    )
+
+    resp = server.firewall_read_file(path="/usr/local/etc/squid/squid.conf")
+    assert resp["result"]["secrets_redacted"] == 1
+    assert "LdapSecret123" not in resp["result"]["content"]
+    assert "http_port 3128" in resp["result"]["content"]
+
+
 def test_firewall_search_log_returns_empty_list_on_no_match(acme_env, monkeypatch):
     def _fake_run(alias, cmd, **kw):
         if cmd == "cat /etc/version":
@@ -64,3 +78,30 @@ def test_firewall_search_log_returns_empty_list_on_no_match(acme_env, monkeypatc
     monkeypatch.setattr(ssh, "run", _fake_run)
     resp = server.firewall_search_log(log="filter", pattern="no-such-ip")
     assert resp["result"] == []
+
+
+def test_firewall_gateways_carp_aggregates_ha_and_gateway_events(acme_env, monkeypatch):
+    outputs = {
+        "ifconfig": (
+            "igb0: flags=1008843<UP,RUNNING> mtu 1500\n"
+            "\tinet 198.51.100.12 netmask 0xffffff00 vhid 1\n"
+            "\tcarp: MASTER vhid 1 advbase 1 advskew 0\n"
+        ),
+        "sysctl net.inet.carp": "net.inet.carp.allow: 1\nnet.inet.carp.preempt: 1\n",
+        "netstat -rn -f inet": "default 198.51.100.1 UGS igb0\n",
+        "tail -n 50 /var/log/gateways.log": (
+            "Dec 22 10:00:01 fw-acme dpinger[101]: WAN_DHCP 198.51.100.1: Clear latency 3100us\n"
+        ),
+    }
+    monkeypatch.setattr(
+        ssh,
+        "run",
+        lambda alias, cmd, **kw: ssh.SSHResult(cmd, outputs[cmd], 0, False, 4),
+    )
+
+    resp = server.firewall_gateways_carp(log_lines=50)
+    res = resp["result"]
+    assert len(res["carp_vips"]) == 1
+    assert res["carp_vips"][0]["state"] == "MASTER"
+    assert "net.inet.carp.preempt: 1" in res["carp_sysctl"]
+    assert len(res["gateway_events"]) == 1

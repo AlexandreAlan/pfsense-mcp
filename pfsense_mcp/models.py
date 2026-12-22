@@ -128,6 +128,54 @@ class ServiceStatus(BaseModel):
     processes: list[ServiceProcess] = Field(default_factory=list)
 
 
+class IPsecChildSA(BaseModel):
+    name: str
+    state: str = "unknown"
+    mode: str | None = None
+    bytes_in: int | None = None
+    packets_in: int | None = None
+    bytes_out: int | None = None
+    packets_out: int | None = None
+    local_ts: list[str] = Field(default_factory=list)
+    remote_ts: list[str] = Field(default_factory=list)
+
+
+class IPsecSA(BaseModel):
+    name: str
+    ike_id: str | None = None
+    state: str = "unknown"
+    ike_version: str | None = None
+    local_host: str | None = None
+    remote_host: str | None = None
+    children: list[IPsecChildSA] = Field(default_factory=list)
+
+
+class WireGuardPeer(BaseModel):
+    public_key: str
+    endpoint: str | None = None
+    allowed_ips: list[str] = Field(default_factory=list)
+    latest_handshake: str | None = None
+    transfer_rx: str | None = None
+    transfer_tx: str | None = None
+    persistent_keepalive: str | None = None
+
+
+class WireGuardInterface(BaseModel):
+    name: str
+    public_key: str | None = None
+    listening_port: int | None = None
+    peers: list[WireGuardPeer] = Field(default_factory=list)
+
+
+class CARPVirtualIP(BaseModel):
+    interface: str
+    state: str
+    vhid: int
+    advbase: int | None = None
+    advskew: int | None = None
+    vip: str | None = None
+
+
 class ToolResponse(BaseModel):
     """Envelope returned by every tool: structured payload + auditing fields."""
 

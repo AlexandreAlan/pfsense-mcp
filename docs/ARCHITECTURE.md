@@ -66,12 +66,19 @@ A versão real é detectada sob demanda via `cat /etc/version` e cacheada em mem
 
 ## 5. Redação de Segredos (`redactor.py`)
 
-Ao consultar `/cf/conf/config.xml` via `firewall_get_config_xml`, as seguintes tags XML têm seus valores substituídos por `[REDACTED]` (tanto em XML completo quanto em buffers truncados):
+Ao consultar `/cf/conf/config.xml` (`firewall_get_config_xml`) ou arquivos de pacotes (`firewall_read_file`), o redator aplica **duas camadas**:
 
-- Chaves privadas e TLS: `prv`, `tls`, `privatekey`, `sharedkey`, `passphrase`, `sshkey`
-- VPN / IPsec: `pre-shared-key`, `presharedkey`
-- Credenciais e hashes: `bcrypt-hash`, `md5-hash`, `nt-hash`, `password`, `passwordfld`, `auth_pass`, `ldap_bindpw`, `radius_secret`, `secret`
-- APIs e SNMP: `apikey`, `api_key`, `token`, `snmpcommunity`, `rocommunity`, `rwcommunity`, `trapstring`
+1. **Por tag XML:** substitui por `[REDACTED]` tags sensíveis (incluindo buffers truncados):
+   - Chaves privadas e TLS: `prv`, `tls`, `privatekey`, `wg_privatekey`, `sharedkey`, `passphrase`, `sshkey`
+   - VPN / IPsec / HA: `pre-shared-key`, `presharedkey`, `syncpassword`, `ha_password`
+   - Credenciais e hashes: `bcrypt-hash`, `md5-hash`, `nt-hash`, `password`, `passwordfld`, `auth_pass`, `authpass`, `proxy_pass`, `smtp_pass`, `bindpw`, `ldap_bindpw`, `radius_secret`, `client_secret`, `secret`
+   - APIs e SNMP: `apikey`, `api_key`, `telegram_api`, `pushover_apikey`, `token`, `snmpcommunity`, `rocommunity`, `rwcommunity`, `trapstring`
+2. **Por padrão de valor (texto livre):** mascara segredos mesmo fora das tags padrão (ex.: em `<descr>` de regras, notas de túnel, blocos customizados de HAProxy/FreeRADIUS ou `squid.conf`):
+   - Blocos PEM (`-----BEGIN ... PRIVATE KEY-----`)
+   - Headers `Authorization: Bearer/Basic`, tokens `Bearer` e JWTs
+   - Tokens com prefixo conhecido (`ghp_`, `github_pat_`, `sk-`, `xoxb-`, `AIza`, `AKIA`)
+   - URLs com credenciais (`scheme://user:pass@host`)
+   - Pares `key=value` / `key: value` (`password`, `senha`, `secret`, `shared_secret`, `psk`, `api_key`, `token`, `bindpw`, `client_secret`)
 
 ---
 
@@ -80,14 +87,14 @@ Ao consultar `/cf/conf/config.xml` via `firewall_get_config_xml`, as seguintes t
 ```text
 pfsense-mcp/
 ├── pfsense_mcp/
-│   ├── __init__.py      # Versão do pacote
+│   ├── __init__.py      # Versão do pacote (1.1.0)
 │   ├── __main__.py      # Entry point `python -m pfsense_mcp`
 │   ├── config.py        # Loader single-client (CLIENT_CONFIG / PFSENSE_SSH_HOST)
 │   ├── guardrails.py    # Allowlist, deny-list, validação de grep e paths seguros
 │   ├── models.py        # Modelos Pydantic de resposta
-│   ├── parsers.py       # Parsers tolerantes (pfctl, ifconfig, dhcpd, arp, sockstat, OpenVPN)
-│   ├── redactor.py      # Redação automática de segredos em config.xml
-│   ├── server.py        # MCPServer (SDK v2) com 25 tools read-only
+│   ├── parsers.py       # Parsers tolerantes (pfctl, ifconfig/CARP, swanctl, wg, dhcpd, arp, sockstat, OpenVPN)
+│   ├── redactor.py      # Redação em duas camadas (tags XML + padrões em texto livre)
+│   ├── server.py        # MCPServer (SDK v2) com 28 tools read-only
 │   └── ssh.py           # Executor SSH (BatchMode, lock, timeout, cap, audit JSONL)
 ├── clients/
 │   └── example.yaml     # Template de configuração por firewall

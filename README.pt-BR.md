@@ -98,7 +98,7 @@ flowchart LR
 
 ### Princípios de projeto
 - **1 processo = 1 firewall:** não existe parâmetro `host` nas tools — o alvo é fixado na inicialização (`CLIENT_CONFIG` ou `PFSENSE_SSH_HOST`), impedindo que uma sessão pivote por engano para outro firewall.
-- **Somente leitura por design:** zero comandos de escrita, reload ou reinício no código; todas as 25 tools expõem MCP annotations `read_only_hint=True` e `destructive_hint=False`.
+- **Somente leitura por design:** zero comandos de escrita, reload ou reinício no código; todas as 28 tools expõem MCP annotations `read_only_hint=True` e `destructive_hint=False`.
 - **Saída estruturada, não texto cru:** parsers tolerantes (*forgiving*) devolvem JSON tipado com Pydantic para reduzir alucinação do LLM.
 - **Multi-versão automático:** detecta `/etc/version` no firewall para alternar entre logs texto puro (`grep`, pfSense ≥ 2.7) e `clog` (`/usr/local/sbin/clog`, pfSense ≤ 2.6).
 
@@ -108,13 +108,13 @@ flowchart LR
 
 1. **Flag obrigatória de read-only:** `PFSENSE_MCP_READONLY=1` é exigida no boot (`assert_readonly_env()`). Sem ela o servidor aborta.
 2. **Deny-list explícita:** bloqueia `pfctl -F/-d/-e`, `/etc/rc.*`, `pfSsh.php`, `reboot`, `shutdown`, redirecionamentos (`>`, `>>`), pipes para shell (`| sh`, `| bash`), `;`, `&&`, `` ` ``, `$(` e quebras de linha.
-3. **Allowlist hard-coded (`fullmatch`):** todo comando SSH precisa casar exatamente com uma regex em [`guardrails.py`](pfsense_mcp/guardrails.py), travada por testes em [`tests/test_guardrails.py`](tests/test_guardrails.py).
+3. **Allowlist hard-coded (`fullmatch`):** todo comando SSH precisa casar exatamente com uma regex em [`guardrails.py`](pfsense_mcp/guardrails.py), travada por testes em [`tests/test_guardrails.py`](tests/test_guardrails.py). No WireGuard, apenas `wg show` é permitido (nunca `wg show all dump` ou `wg showconf`, para não expor chaves privadas).
 4. **Sem shell e sem credenciais no projeto:** `subprocess.run(argv)` sem `shell=True`, `BatchMode=yes`, `StrictHostKeyChecking` configurável e autenticação 100% delegada ao `~/.ssh/config`.
-5. **Redação automática de segredos no `config.xml`:** [`redactor.py`](pfsense_mcp/redactor.py) substitui `<prv>`, `<tls>`, `<pre-shared-key>`, `<privatekey>`, `<bcrypt-hash>`, `<password>`, `<radius_secret>`, `<apikey>`, `<rocommunity>`, etc. por `[REDACTED]` antes de devolver qualquer trecho XML ao LLM (inclusive em respostas truncadas).
+5. **Redação automática em duas camadas:** [`redactor.py`](pfsense_mcp/redactor.py) mascara tanto tags XML sensíveis (`<prv>`, `<tls>`, `<pre-shared-key>`, `<syncpassword>`, `<privatekey>`, `<bcrypt-hash>`, `<password>`, `<radius_secret>`, `<apikey>`, `<rocommunity>`, etc.) **quanto** padrões de segredo em texto livre (chaves PEM, JWTs, headers `Bearer`, URLs `user:pass@host`, `password=`/`psk=`/`token=`/`bindpw=` em `<descr>`, notas de túnel, blocos de HAProxy/FreeRADIUS e arquivos lidos via `firewall_read_file`).
 
 ---
 
-## As 25 Tools
+## As 28 Tools
 
 | Categoria | Tool | O que consulta | Comando(s) |
 |---|---|---|---|
@@ -128,21 +128,24 @@ flowchart LR
 | | `firewall_get_alias` | Membros de uma table específica | `pfctl -t <nome> -T show` |
 | | `firewall_list_config_aliases` | Todos os aliases do `config.xml` (inclui aliases de **porta**) | `cat /cf/conf/config.xml` |
 | | `firewall_anchors` | Sub-rulesets ativos (pfBlockerNG, squid, OpenVPN...) | `pfctl -sA` |
-| | `firewall_get_config_xml` | Trecho do `config.xml` por XPath (com segredos mascarados) | `cat /cf/conf/config.xml` |
-| **Tráfego & Rede** | `firewall_list_states` | Tabela de estados ativos, com filtro server-side | `pfctl -ss [\| grep -E]` |
+| | `firewall_get_config_xml` | Trecho do `config.xml` por XPath (redação por tag + valor) | `cat /cf/conf/config.xml` |
+| **Tráfego, VPN & HA** | `firewall_list_states` | Tabela de estados ativos, com filtro server-side | `pfctl -ss [\| grep -E]` |
 | | `firewall_routes` | Tabela de roteamento IPv4 | `netstat -rn -f inet` |
 | | `firewall_arp` | Mapeamento IP → MAC na rede local | `arp -an` |
 | | `firewall_listening_ports` | Portas abertas e processos em escuta | `sockstat -4 -l` |
 | | `firewall_dhcp_leases` | Leases DHCP ativas (filtro por IP/MAC/hostname) | `cat /var/dhcpd/var/db/dhcpd.leases` |
 | | `firewall_queues` | Filas e drops do Traffic Shaper | `pfctl -sq` |
 | | `firewall_vpn_status` | Clientes OpenVPN conectados (CN, IPs, rx/tx, tempo online) | `cat /var/etc/openvpn/serverN.status` |
+| | `firewall_ipsec_status` | Túneis IPsec (IKE SAs, Child SAs, sub-redes e contadores) | `/usr/local/sbin/swanctl --list-sas` |
+| | `firewall_wireguard_status` | Interfaces e peers WireGuard (sem chaves privadas) | `/usr/local/bin/wg show` |
+| | `firewall_gateways_carp` | VIPs CARP (`MASTER`/`BACKUP`/VHID), `net.inet.carp`, rotas e `dpinger` | `ifconfig`, `sysctl net.inet.carp`, `netstat`, `gateways.log` |
 | **Recursos** | `firewall_top` | Consumo real de CPU (threads + kernel), modelo/cores e IRQs | `top -bSHd 2 -s 1 N`, `sysctl`, `vmstat -i` |
 | | `firewall_disk` | Uso de disco e memória RAM | `df -h`, `vmstat`, `sysctl -n hw.physmem` |
 | | `firewall_services` | Status de serviços (`running`/`stopped` + PIDs) | `ps -axo pid,stat,time,command` |
 | **Logs** | `firewall_tail_log` | Últimas N linhas (`filter`, `system`, `dhcpd`, `resolver`, `gateways`, `openvpn`) | `tail -n N /var/log/<log>.log` |
 | | `firewall_search_log` | Busca regex multi-versão (`grep` no 2.7+, `clog \| grep` no ≤ 2.6) | `grep -E` / `clog \| grep -E` |
 | | `firewall_squidguard_log` | Log de decisões de ACL do squidGuard | `tail`/`grep` em `/var/squidGuard/log/block.log` |
-| **Configs** | `firewall_read_file` | Lê arquivos de pacotes em lista fixa (`squid.conf`, `squidGuard.conf`, `snort.conf`, `crontab`, `clamd.conf`, `c-icap.conf`) | `cat <SAFE_FILE_PATH>` |
+| **Configs** | `firewall_read_file` | Lê arquivos de pacotes em lista fixa (`squid.conf`, `squidGuard.conf`, `snort.conf`, `crontab`, `clamd.conf`, `c-icap.conf`) com redação inline | `cat <SAFE_FILE_PATH>` |
 
 ---
 
